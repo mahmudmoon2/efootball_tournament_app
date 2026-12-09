@@ -34,13 +34,32 @@ service cloud.firestore {
       return request.auth != null
         && get(/databases/$(database)/documents/profiles/$(id)).data.ownerUid == request.auth.uid;
     }
+    // A player may ask to take over an admin-made account (ownerUid null) by setting claimUid to
+    // their own uid, or withdraw their own request. Only an admin can then hand over ownership.
+    function claimChange() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return request.auth != null
+        && before.ownerUid == null
+        && after.diff(before).affectedKeys().hasOnly(['claimUid', 'claimNote', 'claimAt'])
+        && ((before.get('claimUid', null) == null
+              && after.claimUid == request.auth.uid
+              && after.get('claimNote', '') is string
+              && after.get('claimNote', '').size() <= 80)
+          || (before.get('claimUid', null) == request.auth.uid && after.get('claimUid', null) == null));
+    }
     match /profiles/{id} {
       allow read: if true;
       allow create: if validProfile()
         && (isAdmin() || (request.auth != null && request.resource.data.ownerUid == request.auth.uid));
-      allow update: if validProfile()
-        && request.resource.data.ownerUid == resource.data.ownerUid
-        && (isAdmin() || (request.auth != null && resource.data.ownerUid == request.auth.uid));
+      allow update: if validProfile() && (
+        isAdmin()
+        || (request.auth != null
+            && resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.get('claimUid', null) == resource.data.get('claimUid', null))
+        || claimChange()
+      );
       allow delete: if isAdmin() || (request.auth != null && resource.data.ownerUid == request.auth.uid);
     }
 

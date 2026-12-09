@@ -233,6 +233,38 @@ const firebaseApi = {
     }
   },
 
+  // ---------- claiming an admin-made account ----------
+  // A player asks for an account the admin created (claimUid = their device); an admin approves it,
+  // which makes them its owner so they can change the photo, name and club themselves.
+  async claimProfile(id, note) {
+    try {
+      const me = await firebaseApi.ensureSession();
+      await setDoc(doc(db, 'profiles', id), { claimUid: me, claimNote: (note || '').trim().slice(0, 80), claimAt: new Date().toISOString() }, { merge: true });
+    } catch (e) {
+      throw friendly(e);
+    }
+  },
+
+  async cancelClaim(id) {
+    try {
+      await setDoc(doc(db, 'profiles', id), { claimUid: null, claimNote: null, claimAt: null }, { merge: true });
+    } catch (e) {
+      throw friendly(e);
+    }
+  },
+
+  async resolveClaim(id, approve) {
+    try {
+      const ref = doc(db, 'profiles', id);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) return;
+      const owner = approve ? snap.data().claimUid || null : snap.data().ownerUid ?? null;
+      await setDoc(ref, { ownerUid: owner, claimUid: null, claimNote: null, claimAt: null, updatedAt: new Date().toISOString() }, { merge: true });
+    } catch (e) {
+      throw friendly(e);
+    }
+  },
+
   async deleteProfile(id) {
     try {
       await deleteDoc(doc(db, 'profilePhotos', id)).catch(() => {});
@@ -454,6 +486,25 @@ const demoApi = {
     if (photoLarge) big[id] = photoLarge;
     else if (!photo) delete big[id];
     writeJson(LS_PROFILE_PHOTOS, big);
+  },
+  async claimProfile(id, note) {
+    const me = await demoApi.ensureSession();
+    const all = readJson(LS_PROFILES);
+    if (!all[id]) return;
+    all[id] = { ...all[id], claimUid: me, claimNote: (note || '').trim().slice(0, 80), claimAt: new Date().toISOString() };
+    writeJson(LS_PROFILES, all);
+  },
+  async cancelClaim(id) {
+    const all = readJson(LS_PROFILES);
+    if (!all[id]) return;
+    all[id] = { ...all[id], claimUid: null, claimNote: null, claimAt: null };
+    writeJson(LS_PROFILES, all);
+  },
+  async resolveClaim(id, approve) {
+    const all = readJson(LS_PROFILES);
+    if (!all[id]) return;
+    all[id] = { ...all[id], ownerUid: approve ? all[id].claimUid || null : all[id].ownerUid ?? null, claimUid: null, claimNote: null, claimAt: null };
+    writeJson(LS_PROFILES, all);
   },
   async deleteProfile(id) {
     const all = readJson(LS_PROFILES);

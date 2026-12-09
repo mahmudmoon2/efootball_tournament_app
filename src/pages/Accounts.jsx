@@ -123,15 +123,113 @@ export function ProfileForm({ profile, onDone }) {
   );
 }
 
+// A player asks to take over an account the admin made for them; the note helps the admin know who it is
+function ClaimForm({ profile, onDone }) {
+  const { t } = usePrefs();
+  const { toast } = useUI();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.claimProfile(profile.id, note);
+      toast(t('claim.sent'), 'ok');
+      onDone();
+    } catch (err) {
+      toast(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="profile-form" onSubmit={send}>
+      <div className="claim-who">
+        <Avatar src={profile.photo} name={profile.name} size={56} />
+        <span>
+          <b>{profile.name}</b>
+          {profile.club && <small className="muted">{profile.club}</small>}
+        </span>
+      </div>
+      <p className="muted small">{t('claim.explain')}</p>
+      <label className="field">
+        <span>{t('claim.note')}</span>
+        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder={t('claim.notePh')} autoFocus />
+      </label>
+      <div className="pf-actions">
+        <span className="spacer" />
+        <button type="button" className="btn ghost" onClick={onDone}>
+          {t('cancel')}
+        </button>
+        <button className="btn" disabled={busy}>
+          <Icon name="check" size={15} /> {t('claim.send')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// Admins approve or reject requests to take over an account
+function ClaimRequests({ claims }) {
+  const { t } = usePrefs();
+  const { toast } = useUI();
+  const resolve = async (p, approve) => {
+    try {
+      await api.resolveClaim(p.id, approve);
+      toast(t(approve ? 'claim.approved' : 'claim.rejected', { name: p.name }), 'ok');
+    } catch (err) {
+      toast(err);
+    }
+  };
+  return (
+    <div className="panel claims-panel">
+      <h3 className="panel-title">
+        <Icon name="shield" /> {t('claim.requests')} <span className="count">{claims.length}</span>
+      </h3>
+      <ul className="claim-list">
+        {claims.map((p) => (
+          <li key={p.id}>
+            <Avatar src={p.photo} name={p.name} size={40} />
+            <span className="claim-info">
+              <b>{p.name}</b>
+              <small className="muted">{p.claimNote ? `“${p.claimNote}”` : t('claim.noNote')}</small>
+            </span>
+            <button className="btn sm" onClick={() => resolve(p, true)}>
+              <Icon name="check" size={14} /> {t('claim.approve')}
+            </button>
+            <button className="btn ghost sm" onClick={() => resolve(p, false)}>
+              {t('claim.reject')}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function Accounts() {
   const { t } = usePrefs();
-  const { list, ready, mine, canEdit } = useProfiles();
+  const { toast } = useUI();
+  const { isAdmin } = useAuth();
+  const { list, ready, mine, pending, claims, canEdit } = useProfiles();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(null); // 'new' | profile id | null
+  const [claiming, setClaiming] = useState(null); // profile
 
   const q = query.trim().toLocaleLowerCase();
   const shown = q ? list.filter((p) => `${p.name} ${p.club}`.toLocaleLowerCase().includes(q)) : list;
   const current = editing && editing !== 'new' ? list.find((p) => p.id === editing) : null;
+  // a visitor with no account (and no request waiting) can claim an admin-made account
+  const canClaim = (p) => !isAdmin && !mine && !pending && !p.ownerUid && !p.claimUid;
+
+  const cancel = async () => {
+    try {
+      await api.cancelClaim(pending.id);
+      toast(t('claim.cancelled'), 'ok');
+    } catch (err) {
+      toast(err);
+    }
+  };
 
   return (
     <div className="stack">
@@ -143,19 +241,41 @@ export default function Accounts() {
               <Avatar src={mine.photo} name={mine.name} size={24} /> {t('acc.mine')}
             </button>
           ) : (
-            <button className="btn" onClick={() => setEditing('new')}>
-              <Icon name="plus" size={16} /> {t('acc.create')}
-            </button>
+            !pending && (
+              <button className="btn" onClick={() => setEditing('new')}>
+                <Icon name="plus" size={16} /> {t('acc.create')}
+              </button>
+            )
           )}
         </div>
         <p className="muted">{t('acc.sub')}</p>
       </div>
+
+      {isAdmin && claims.length > 0 && <ClaimRequests claims={claims} />}
+
+      {pending && (
+        <div className="alert info claim-pending">
+          <span>{t('claim.waiting', { name: pending.name })}</span>
+          <button className="link-btn small" onClick={cancel}>
+            {t('claim.cancel')}
+          </button>
+        </div>
+      )}
+      {!isAdmin && !mine && !pending && list.some((p) => !p.ownerUid) && <div className="muted small">{t('claim.hint')}</div>}
 
       {editing && (
         <div className="modal-back" onClick={() => setEditing(null)}>
           <div className="modal panel" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h3>{editing === 'new' ? t('acc.createTitle') : t('acc.editTitle')}</h3>
             <ProfileForm key={editing} profile={current} onDone={() => setEditing(null)} />
+          </div>
+        </div>
+      )}
+      {claiming && (
+        <div className="modal-back" onClick={() => setClaiming(null)}>
+          <div className="modal panel" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h3>{t('claim.title')}</h3>
+            <ClaimForm profile={claiming} onDone={() => setClaiming(null)} />
           </div>
         </div>
       )}
@@ -173,17 +293,24 @@ export default function Accounts() {
         {shown.map((p) => {
           const editable = canEdit(p);
           return (
-            <button key={p.id} className={`profile-card panel ${editable ? 'editable' : ''}`} onClick={() => editable && setEditing(p.id)} disabled={!editable}>
+            <div key={p.id} className={`profile-card panel ${editable ? 'editable' : ''}`}>
               <Avatar src={p.photo} name={p.name} size={84} />
               <b className="pc-name">{p.name}</b>
               {p.club && <small className="pc-club">{p.club}</small>}
               {mine?.id === p.id && <span className="badge green">{t('acc.you')}</span>}
-              {editable && (
-                <span className="pc-edit">
-                  <Icon name="edit" size={13} />
-                </span>
+              {pending?.id === p.id && <span className="badge orange">{t('claim.pendingBadge')}</span>}
+              {isAdmin && p.claimUid && !p.ownerUid && <span className="badge orange">{t('claim.requested')}</span>}
+              {canClaim(p) && (
+                <button className="pc-claim" onClick={() => setClaiming(p)}>
+                  {t('claim.thisIsMe')}
+                </button>
               )}
-            </button>
+              {editable && (
+                <button className="pc-edit" onClick={() => setEditing(p.id)} aria-label={t('acc.editTitle')}>
+                  <Icon name="edit" size={13} />
+                </button>
+              )}
+            </div>
           );
         })}
       </div>

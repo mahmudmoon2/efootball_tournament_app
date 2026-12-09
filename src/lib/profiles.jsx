@@ -22,11 +22,16 @@ export function ProfilesProvider({ children }) {
   const value = useMemo(() => {
     const list = Object.values(profiles).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     const mine = deviceUid ? list.find((p) => p.ownerUid && p.ownerUid === deviceUid) || null : null;
+    // an admin-made account this device has asked to take over, waiting for an admin
+    const pending = deviceUid && !mine ? list.find((p) => !p.ownerUid && p.claimUid === deviceUid) || null : null;
+    const claims = list.filter((p) => !p.ownerUid && p.claimUid);
     return {
       profiles,
       list,
       ready,
       mine,
+      pending,
+      claims,
       canEdit: (p) => isAdmin || (!!p?.ownerUid && p.ownerUid === deviceUid),
       byName: (name) => list.find((p) => profileKey(p.name) === profileKey(name)) || null,
     };

@@ -10,6 +10,7 @@ import Login from './pages/Login.jsx';
 import Tournament from './pages/Tournament.jsx';
 import InstallBanner from './components/InstallBanner.jsx';
 import Accounts from './pages/Accounts.jsx';
+import { useProfiles } from './lib/profiles.jsx';
 
 // When an admin opens the app, players from existing tournaments who have no account yet get one
 function ProfileSync() {
@@ -29,8 +30,9 @@ function ProfileSync() {
 }
 
 export default function App() {
-  const { user, logout } = useAuth();
+  const { user, logout, isAdmin } = useAuth();
   const { t, lang, theme, toggleLang, toggleTheme } = usePrefs();
+  const { claims } = useProfiles();
   const nav = useNavigate();
   return (
     <>
@@ -51,6 +53,7 @@ export default function App() {
             <NavLink to="/players" className="pref-btn nav-players" title={t('nav.players')} aria-label={t('nav.players')}>
               <Icon name="users" size={17} />
               <span className="hide-sm">{t('nav.players')}</span>
+              {isAdmin && claims.length > 0 && <span className="nav-badge">{claims.length}</span>}
             </NavLink>
             <div className="prefs">
               <button

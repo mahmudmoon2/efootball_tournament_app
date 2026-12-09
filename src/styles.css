@@ -977,3 +977,26 @@ textarea { resize: vertical; }
 
 /* a search box placed directly in a vertical stack must not grow tall */
 .stack > .search-box { flex: none; }
+
+/* ===== claiming accounts ===== */
+.pc-edit { border: 0; cursor: pointer; font: inherit; }
+.pc-edit:hover { color: var(--text); }
+.pc-claim {
+  margin-top: 6px; padding: 6px 12px; border-radius: 99px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700;
+  color: var(--green); background: rgba(60, 242, 154, 0.1); border: 1px solid rgba(60, 242, 154, 0.35);
+}
+.pc-claim:hover { background: rgba(60, 242, 154, 0.18); }
+.claim-who { display: flex; align-items: center; gap: 12px; }
+.claim-who > span { display: flex; flex-direction: column; }
+.claim-pending { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.claims-panel { border-color: rgba(251, 146, 60, 0.45); }
+.claim-list { list-style: none; margin: 0; padding: 0; }
+.claim-list li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.claim-list li:last-child { border-bottom: 0; }
+.claim-info { flex: 1; min-width: 140px; display: flex; flex-direction: column; }
+.claim-info small { overflow-wrap: anywhere; }
+.nav-players { position: relative; }
+.nav-badge {
+  position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center;
+  font-size: 11px; font-weight: 800; color: #fff; background: var(--orange); box-shadow: 0 0 0 2px var(--bg);
+}
