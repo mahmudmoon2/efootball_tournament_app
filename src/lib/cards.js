@@ -1,6 +1,6 @@
 // Downloadable Hall of Fame posters, drawn on a canvas (1440×1920, saved as JPG).
-// Style: deep navy background, a cream paint-splash, a huge chunky headline ("WINNER") and the
-// player's photo in a navy/cream duotone that fades into the headline and the background.
+// Style (Arena): royal blue with pin-stripes and hazard edges, broadcast blocks, a stencil headline ("WINNER") and the
+// player's photo in a navy/place-colour duotone that fades into the headline and the background.
 //  - playerCard: one podium finisher (WINNER / RUNNER-UP / 3RD PLACE) with name, stats and match results
 //  - podiumCard: champion, runner-up and 3rd place as clear framed photos under "WINNERS", with key results
 import { computeStandings, isPlayed, playerName, playerTeam } from './engine.js';
@@ -8,24 +8,28 @@ import { roundLabel } from './prefs.jsx';
 
 const W = 1440;
 const H = 1920;
-const NAVY = [14, 15, 58];
-const NAVY_CSS = '#0e0f3a';
+const NAVY = [12, 0, 74];
+const NAVY_CSS = '#0c004a';
+const ROYAL = '#000096';
+const YELLOW = '#fffe00';
+const PINK = '#ff0082';
+const ELECTRIC = '#3d3dff';
 
 // light colour of the duotone and the splash, per finishing place
 const PLACES = {
-  1: { headline: 'card.wWinner', short: 'card.p1', light: [252, 211, 141], css: '#fcd38d' },
-  2: { headline: 'card.wRunner', short: 'card.p2', light: [222, 228, 238], css: '#dee4ee' },
-  3: { headline: 'card.wThird', short: 'card.p3', light: [246, 187, 138], css: '#f6bb8a' },
+  1: { headline: 'card.wWinner', short: 'card.p1', light: [255, 254, 0], css: YELLOW },
+  2: { headline: 'card.wRunner', short: 'card.p2', light: [255, 255, 255], css: '#ffffff' },
+  3: { headline: 'card.wThird', short: 'card.p3', light: [255, 60, 160], css: PINK },
 };
 
 function fontsFor(lang) {
   return lang === 'bn'
-    ? { heavy: '"Baloo Da 2", sans-serif', body: '"Anek Bangla", "Outfit", sans-serif' }
-    : { heavy: '"Baloo Da 2", "Outfit", sans-serif', body: '"Outfit", "Anek Bangla", sans-serif' };
+    ? { heavy: '"Baloo Da 2", sans-serif', body: '"Anek Bangla", "Titillium Web", sans-serif', hw: 800 }
+    : { heavy: '"Saira Stencil One", "Baloo Da 2", sans-serif', body: '"Titillium Web", "Anek Bangla", sans-serif', hw: 400 };
 }
 
 async function ensureFonts() {
-  const specs = ['800 40px "Baloo Da 2"', '700 40px "Baloo Da 2"', '400 40px Outfit', '500 40px Outfit', '600 40px Outfit', '700 40px Outfit', '500 40px "Anek Bangla"', '600 40px "Anek Bangla"'];
+  const specs = ['400 40px "Saira Stencil One"', '400 40px "Titillium Web"', '600 40px "Titillium Web"', '700 40px "Titillium Web"', '900 40px "Titillium Web"', '800 40px "Baloo Da 2"', '700 40px "Baloo Da 2"', '400 40px Outfit', '500 40px Outfit', '600 40px Outfit', '700 40px Outfit', '500 40px "Anek Bangla"', '600 40px "Anek Bangla"'];
   await Promise.all(specs.map((s) => document.fonts.load(s).catch(() => null)));
 }
 
@@ -74,70 +78,68 @@ function newCanvas(w = W, h = H) {
 
 // ---------- scenery ----------
 function drawBackground(ctx) {
-  ctx.fillStyle = NAVY_CSS;
+  ctx.fillStyle = ROYAL;
   ctx.fillRect(0, 0, W, H);
-  const g = ctx.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, W);
-  g.addColorStop(0, 'rgba(40,42,110,0.55)');
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
+  // thin diagonal pin-stripes
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.lineWidth = 3;
+  for (let x = -H; x < W + H; x += 70) {
+    ctx.beginPath();
+    ctx.moveTo(x, H);
+    ctx.lineTo(x + H * 0.58, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // yellow/navy hazard stripes along the top and bottom edges
+  hazard(ctx, 0, 0, W, 22);
+  hazard(ctx, 0, H - 22, W, 22);
 }
 
-// Cream paint splash: a rough-edged block, brush drips, a dark diagonal stroke and splatter dots
+function hazard(ctx, x, y, w, h) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.fillStyle = NAVY_CSS;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = YELLOW;
+  for (let i = x - h; i < x + w + h; i += 56) {
+    ctx.beginPath();
+    ctx.moveTo(i, y + h);
+    ctx.lineTo(i + 28, y + h);
+    ctx.lineTo(i + 28 + h, y);
+    ctx.lineTo(i + h, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Broadcast-style blocks behind the photo: a slanted electric-blue slab, a pink bar
+// and a thin yellow diagonal line
 function drawSplash(ctx, rand, x, y, w, h, color) {
   ctx.save();
-  ctx.fillStyle = color;
-  const pts = [];
-  const step = 26;
-  const jag = () => (rand() - 0.5) * 22;
-  for (let px = x; px <= x + w; px += step) pts.push([px, y + jag()]);
-  for (let py = y; py <= y + h; py += step) pts.push([x + w + jag() + (rand() < 0.08 ? 40 * rand() : 0), py]);
-  for (let px = x + w; px >= x; px -= step) pts.push([px, y + h + jag() + (rand() < 0.1 ? 50 * rand() : 0)]);
-  for (let py = y + h; py >= y; py -= step) pts.push([x + jag() - (rand() < 0.1 ? 60 * rand() : 0), py]);
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.rotate(-0.16);
+  ctx.fillStyle = ELECTRIC;
   ctx.beginPath();
-  pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+  ctx.moveTo(-w / 2 + 120, -h / 2);
+  ctx.lineTo(w / 2 + 40, -h / 2);
+  ctx.lineTo(w / 2 - 120, h / 2);
+  ctx.lineTo(-w / 2 - 40, h / 2);
   ctx.closePath();
   ctx.fill();
-
-  // brush sweeps spilling out on the left and right edges
-  for (let i = 0; i < 5; i++) {
-    const side = i % 2 ? x + w : x;
-    const sy = y + h * (0.35 + rand() * 0.55);
-    ctx.beginPath();
-    ctx.ellipse(side + (side === x ? -30 : 30) * rand(), sy, 50 + rand() * 80, 10 + rand() * 18, (rand() - 0.5) * 0.9, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // cream splatter outside the block
-  for (let i = 0; i < 60; i++) {
-    const a = rand() * Math.PI * 2;
-    const d = 0.55 + rand() * 0.25;
-    const sx = x + w / 2 + Math.cos(a) * w * d;
-    const sy = y + h / 2 + Math.sin(a) * h * d;
-    if (sy > y + h + 30) continue; // keep the area under the splash clear for names
-    ctx.beginPath();
-    ctx.arc(sx, sy, 3 + rand() * 12, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // dark splatter inside, mostly on the left like flicked paint
-  ctx.fillStyle = NAVY_CSS;
-  for (let i = 0; i < 70; i++) {
-    const sx = x + w * (0.02 + rand() * 0.38);
-    const sy = y + h * (0.15 + rand() * 0.6);
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, 4 + rand() * 22, 4 + rand() * 16, rand() * Math.PI, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // a bold dark brush stroke on the right
-  ctx.translate(x + w * 0.8, y + h * 0.5);
-  ctx.rotate(0.32);
+  ctx.fillStyle = PINK;
+  ctx.fillRect(-w / 2 - 160, h / 2 - 30, w * 0.75, 46);
+  ctx.restore();
+  ctx.save();
+  ctx.strokeStyle = YELLOW;
+  ctx.lineWidth = 8;
   ctx.beginPath();
-  ctx.moveTo(-34, -h * 0.55);
-  ctx.quadraticCurveTo(46, -h * 0.58, 52, -h * 0.4);
-  ctx.lineTo(70, h * 0.62);
-  ctx.quadraticCurveTo(10, h * 0.7, -40, h * 0.6);
-  ctx.closePath();
-  ctx.fill();
+  ctx.moveTo(x + w * 0.86, y - 120);
+  ctx.lineTo(x + w + 80, y + h + 80);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -212,14 +214,18 @@ function drawTagline(ctx, f, tour, lang) {
   spaced(ctx, 0);
 }
 
-function drawHeadline(ctx, f, text, y, maxSize = 360) {
+function drawHeadline(ctx, f, text, y, maxSize = 360, color = '#ffffff') {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(fitText(ctx, text, W - 150, maxSize, 800, f.heavy, 120), W / 2, y);
+  ctx.fillStyle = color;
+  ctx.fillText(fitText(ctx, text, W - 150, maxSize, f.hw, f.heavy, 120), W / 2, y);
 }
 
-function rr(ctx, x, y, w, h, r) {
+function rr(ctx, x, y, w, h) {
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+}
+function rrRound(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -270,25 +276,24 @@ function playerStats(tour, id) {
   return st;
 }
 
-const RESULT_COLORS = { W: '#16a34a', D: '#64748b', L: '#dc2626' };
+const RESULT_COLORS = { W: YELLOW, D: '#7a7a8a', L: PINK };
 
-// Semi-transparent navy panel with a cream title
+// Solid navy panel with a bar in the place colour on top and a stencil title on the left
 function drawPanel(ctx, f, x, y, w, h, title, color) {
-  ctx.fillStyle = 'rgba(8,9,40,0.82)';
-  rr(ctx, x, y, w, h, 26);
-  ctx.fill();
-  ctx.strokeStyle = color;
-  ctx.globalAlpha = 0.55;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(12,0,74,0.94)';
+  ctx.fillRect(x, y, w, h);
   ctx.fillStyle = color;
-  ctx.font = `700 30px ${f.heavy}`;
-  spaced(ctx, 3);
-  ctx.fillText(title, x + w / 2, y + 40);
+  ctx.fillRect(x, y, w, 8);
+  ctx.fillRect(x + 30, y + 26, 30, 30);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `${f.hw} 34px ${f.heavy}`;
+  spaced(ctx, 2);
+  ctx.fillText(title, x + 76, y + 43);
   spaced(ctx, 0);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillRect(x + 30, y + 66, w - 60, 2);
 }
 
 // One result row: [label]  opponent/players  score  [W/D/L]
@@ -299,22 +304,22 @@ function drawResultRow(ctx, f, tx, x, y, w, label, text, score, res) {
   ctx.fill();
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(252,211,141,0.85)';
+  ctx.fillStyle = YELLOW;
   const labelW = Math.min(230, w * 0.33);
   ctx.fillText(fitText(ctx, label, labelW, 22, 500, f.body, 14), x + 16, mid);
   ctx.fillStyle = '#ffffff';
   const chipW = res ? 46 : 0;
   ctx.fillText(fitText(ctx, text, w - labelW - 150 - chipW, 25, 600, f.body, 15), x + 26 + labelW, mid);
   ctx.textAlign = 'right';
-  ctx.font = `800 26px ${f.heavy}`;
+  ctx.font = `${f.hw} 26px ${f.heavy}`;
   ctx.fillText(score, x + w - 14 - chipW - (res ? 10 : 0), mid + 1);
   if (res) {
     ctx.fillStyle = RESULT_COLORS[res];
     rr(ctx, x + w - 14 - chipW, mid - 16, chipW, 32, 8);
     ctx.fill();
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = res === 'W' ? NAVY_CSS : '#ffffff';
     ctx.textAlign = 'center';
-    ctx.font = `800 18px ${f.heavy}`;
+    ctx.font = `${f.hw} 18px ${f.heavy}`;
     ctx.fillText(tx(`form.${res}`), x + w - 14 - chipW / 2, mid + 1);
   }
 }
@@ -336,7 +341,7 @@ export async function playerCard({ tour, playerId, place, photo, tx, lang }) {
   drawTagline(ctx, f, tour, lang);
   const head = tx(p.headline);
   // Bangla letters are much taller, so the Bangla headline is smaller and sits lower
-  drawHeadline(ctx, f, lang === 'bn' ? head : head.toUpperCase(), lang === 'bn' ? 400 : 345, lang === 'bn' ? 230 : 360);
+  drawHeadline(ctx, f, lang === 'bn' ? head : head.toUpperCase(), lang === 'bn' ? 400 : 345, lang === 'bn' ? 230 : 360, p.css);
 
   // the photo overlaps the lower half of the headline and fades into it
   const size = 1080;
@@ -350,11 +355,11 @@ export async function playerCard({ tour, playerId, place, photo, tx, lang }) {
   ctx.shadowColor = 'rgba(0,0,0,0.65)';
   ctx.shadowBlur = 30;
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(fitText(ctx, name, W - 220, 120, 800, f.heavy, 56), W / 2, 1360);
+  ctx.fillText(fitText(ctx, name, W - 220, 120, f.hw, f.heavy, 56), W / 2, 1360);
   ctx.restore();
   let y = 1436;
   if (club) {
-    ctx.fillStyle = p.css;
+    ctx.fillStyle = YELLOW;
     spaced(ctx, lang === 'bn' ? 0 : 6);
     ctx.fillText(fitText(ctx, lang === 'bn' ? club : club.toUpperCase(), W - 300, 34, 600, f.body, 20), W / 2, y);
     spaced(ctx, 0);
@@ -406,14 +411,10 @@ export async function playerCard({ tour, playerId, place, photo, tx, lang }) {
 // ---------- podium poster: clear photos in frames + key results ----------
 function drawPhotoFrame(ctx, f, img, name, x, y, w, h, place) {
   const p = PLACES[place];
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = 40;
-  ctx.shadowOffsetY = 18;
+  ctx.fillStyle = place === 3 ? YELLOW : PINK;
+  ctx.fillRect(x + 8, y + 8, w + 20, h + 20);
   ctx.fillStyle = p.css;
-  rr(ctx, x - 10, y - 10, w + 20, h + 20, 34);
-  ctx.fill();
-  ctx.restore();
+  ctx.fillRect(x - 10, y - 10, w + 20, h + 20);
   ctx.save();
   rr(ctx, x, y, w, h, 26);
   ctx.clip();
@@ -426,14 +427,14 @@ function drawPhotoFrame(ctx, f, img, name, x, y, w, h, place) {
     ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) * 0.3, sw, sh, x, y, w, h);
   } else {
     const g = ctx.createLinearGradient(x, y, x + w, y + h);
-    g.addColorStop(0, '#2a2c7a');
+    g.addColorStop(0, ELECTRIC);
     g.addColorStop(1, NAVY_CSS);
     ctx.fillStyle = g;
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = p.css;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `800 ${Math.round(w * 0.38)}px ${f.heavy}`;
+    ctx.font = `${f.hw} ${Math.round(w * 0.38)}px ${f.heavy}`;
     const ini = (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((s) => s[0].toUpperCase()).join('');
     ctx.fillText(ini, x + w / 2, y + h / 2 + 8);
   }
@@ -476,7 +477,7 @@ export async function podiumCard({ tour, pod, photos, tx, lang }) {
   drawSplash(ctx, rand, 120, 560, W - 240, 660, PLACES[1].css);
   drawTagline(ctx, f, tour, lang);
   const head = tx('card.winners');
-  drawHeadline(ctx, f, lang === 'bn' ? head : head.toUpperCase(), lang === 'bn' ? 400 : 345, lang === 'bn' ? 230 : 360);
+  drawHeadline(ctx, f, lang === 'bn' ? head : head.toUpperCase(), lang === 'bn' ? 400 : 345, lang === 'bn' ? 230 : 360, YELLOW);
 
   const slots = [
     { place: 2, id: pod.runnerUpId, x: 64, y: 680, w: 400, h: 500 },
@@ -492,34 +493,25 @@ export async function podiumCard({ tour, pod, photos, tx, lang }) {
     const cx = s.x + s.w / 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `800 ${s.place === 1 ? 44 : 36}px ${f.heavy}`;
+    ctx.font = `${f.hw} ${s.place === 1 ? 44 : 36}px ${f.heavy}`;
     const tag = tx(p.short);
     const tw = ctx.measureText(tag).width + 48;
     const th = s.place === 1 ? 62 : 52;
     const ty = s.y - 4;
-    ctx.fillStyle = NAVY_CSS;
-    ctx.beginPath();
-    ctx.moveTo(cx - tw / 2 + 14, ty - th / 2);
-    ctx.lineTo(cx + tw / 2, ty - th / 2);
-    ctx.lineTo(cx + tw / 2 - 14, ty + th / 2);
-    ctx.lineTo(cx - tw / 2, ty + th / 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = p.css;
-    ctx.lineWidth = 3;
-    ctx.stroke();
     ctx.fillStyle = p.css;
+    ctx.fillRect(cx - tw / 2, ty - th / 2, tw, th);
+    ctx.fillStyle = s.place === 3 ? '#ffffff' : NAVY_CSS;
     ctx.fillText(tag, cx, ty + 3);
 
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.6)';
     ctx.shadowBlur = 20;
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(fitText(ctx, playerName(tour, s.id), s.w + 30, s.place === 1 ? 72 : 54, 800, f.heavy, 28), cx, s.y + s.h + (s.place === 1 ? 62 : 54));
+    ctx.fillText(fitText(ctx, playerName(tour, s.id), s.w + 30, s.place === 1 ? 72 : 54, f.hw, f.heavy, 28), cx, s.y + s.h + (s.place === 1 ? 62 : 54));
     ctx.restore();
     const club = playerTeam(tour, s.id);
     if (club) {
-      ctx.fillStyle = p.css;
+      ctx.fillStyle = YELLOW;
       ctx.font = `600 26px ${f.body}`;
       ctx.fillText(fitText(ctx, club, s.w, 26, 600, f.body, 16), cx, s.y + s.h + (s.place === 1 ? 116 : 100));
     }
