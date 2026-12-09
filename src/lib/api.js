@@ -14,9 +14,10 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { auth, db, firebaseEnabled } from './firebase.js';
-import { podium } from './engine.js';
+import { podium, uid as newId } from './engine.js';
+import { resizeDataUrl } from './image.js';
 
 export const isDemo = !firebaseEnabled;
 
@@ -65,10 +66,15 @@ function summary(t) {
     runnerUpId: pod?.runnerUpId || null,
     third: nameOf(pod?.thirdId),
     thirdId: pod?.thirdId || null,
+    // player accounts of the podium, so the home page can show their account photos
+    profileIds: Object.fromEntries([pod?.championId, pod?.runnerUpId, pod?.thirdId].filter(Boolean).map((pid) => [pid, t.players.find((p) => p.id === pid)?.profileId || null])),
     updatedAt: t.updatedAt,
     version: t.version,
   };
 }
+
+// Player accounts are matched by name, ignoring case and extra spaces
+export const profileKey = (name) => (name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
 // ---------------- Firebase ----------------
 const tournamentsCol = () => collection(db, 'tournaments');
@@ -167,6 +173,103 @@ const firebaseApi = {
     }
   },
 
+  // ---------- player accounts ----------
+  // profiles/{id}: { name, club, photo (small), ownerUid, createdAt, updatedAt }
+  // profilePhotos/{id}: { dataUrl } — the large photo, read only when making a poster
+  subscribeProfiles(cb) {
+    return onSnapshot(
+      collection(db, 'profiles'),
+      (snap) => cb(Object.fromEntries(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]))),
+      () => cb({})
+    );
+  },
+
+  async getProfilePhoto(id) {
+    try {
+      const snap = await getDoc(doc(db, 'profilePhotos', id));
+      return snap.exists() ? snap.data().dataUrl : null;
+    } catch {
+      return null;
+    }
+  },
+
+  // Players sign up without a password: an anonymous Firebase session ties the account to this device
+  async ensureSession() {
+    if (auth.currentUser) return auth.currentUser.uid;
+    try {
+      const cred = await signInAnonymously(auth);
+      return cred.user.uid;
+    } catch (e) {
+      if ((e?.code || '').includes('operation-not-allowed') || (e?.code || '').includes('admin-restricted')) throw new ApiError('err.anonDisabled', 'AUTH');
+      throw friendly(e);
+    }
+  },
+
+  // Creates (no id) or updates an account. ownedByMe=false makes an admin-managed account.
+  async saveProfile({ id, name, club, photo, photoLarge, ownedByMe = true }) {
+    try {
+      const me = await firebaseApi.ensureSession();
+      const ref = doc(db, 'profiles', id || newId() + newId());
+      const now = new Date().toISOString();
+      const data = { name: name.trim(), club: (club || '').trim(), updatedAt: now };
+      if (photo !== undefined) data.photo = photo;
+      if (!id) Object.assign(data, { ownerUid: ownedByMe ? me : null, createdAt: now, photo: photo ?? null });
+      await setDoc(ref, data, { merge: true });
+      if (photoLarge) await setDoc(doc(db, 'profilePhotos', ref.id), { dataUrl: photoLarge });
+      if (photo === null && id) await deleteDoc(doc(db, 'profilePhotos', ref.id)).catch(() => {});
+      return ref.id;
+    } catch (e) {
+      throw friendly(e);
+    }
+  },
+
+  async setProfilePhoto(id, photo, photoLarge) {
+    try {
+      await setDoc(doc(db, 'profiles', id), { photo: photo || null, updatedAt: new Date().toISOString() }, { merge: true });
+      if (photoLarge) await setDoc(doc(db, 'profilePhotos', id), { dataUrl: photoLarge });
+      else if (!photo) await deleteDoc(doc(db, 'profilePhotos', id)).catch(() => {});
+    } catch (e) {
+      throw friendly(e);
+    }
+  },
+
+  async deleteProfile(id) {
+    try {
+      await deleteDoc(doc(db, 'profilePhotos', id)).catch(() => {});
+      await deleteDoc(doc(db, 'profiles', id));
+    } catch (e) {
+      throw friendly(e);
+    }
+  },
+
+  // Admin, once per visit: every tournament player without an account gets one (matched by name),
+  // carrying over their tournament photo. Returns how many accounts were created.
+  async migrateProfiles() {
+    const [tSnap, pSnap] = await Promise.all([getDocs(collection(db, 'tournaments')), getDocs(collection(db, 'profiles'))]);
+    const byName = new Map();
+    pSnap.forEach((d) => byName.set(profileKey(d.data().name), d.id));
+    let created = 0;
+    for (const td of tSnap.docs) {
+      const t = JSON.parse(td.data().data);
+      const missing = t.players.filter((p) => !p.profileId);
+      if (!missing.length) continue;
+      for (const p of missing) {
+        let pid = byName.get(profileKey(p.name));
+        if (!pid) {
+          const old = await getDoc(doc(db, 'photos', `${t.id}_${p.id}`));
+          const large = old.exists() ? old.data().dataUrl : null;
+          const small = large ? await resizeDataUrl(large, 256) : null;
+          pid = await firebaseApi.saveProfile({ name: p.name, club: p.team || '', photo: small, photoLarge: large, ownedByMe: false });
+          byName.set(profileKey(p.name), pid);
+          created++;
+        }
+        p.profileId = pid;
+      }
+      await firebaseApi.save(t);
+    }
+    return created;
+  },
+
   async login(username, password) {
     try {
       await signInWithEmailAndPassword(auth, toEmail(username.trim()), password);
@@ -177,7 +280,7 @@ const firebaseApi = {
 
   logout: () => signOut(auth),
 
-  // cb receives null or { uid, email, name, isAdmin }
+  // cb receives null or { uid, email, name, isAdmin, isAnonymous } (anonymous = a player's device session)
   onAuth(cb) {
     return onAuthStateChanged(auth, async (u) => {
       if (!u) return cb(null);
@@ -187,7 +290,7 @@ const firebaseApi = {
       } catch {
         isAdmin = false;
       }
-      cb({ uid: u.uid, email: u.email, name: displayName(u.email), isAdmin });
+      cb({ uid: u.uid, email: u.email, name: displayName(u.email), isAdmin, isAnonymous: u.isAnonymous });
     });
   },
 };
@@ -222,11 +325,32 @@ const writePhotos = (photos) => {
   localStorage.setItem(LS_PHOTOS, JSON.stringify(photos));
   listeners.forEach((l) => l());
 };
+const LS_PROFILES = 'eft_demo_profiles';
+const LS_PROFILE_PHOTOS = 'eft_demo_profile_photos';
+const readJson = (key) => {
+  try {
+    return JSON.parse(localStorage.getItem(key) || '{}');
+  } catch {
+    return {};
+  }
+};
+const writeJson = (key, value) => {
+  localStorage.setItem(key, JSON.stringify(value));
+  listeners.forEach((l) => l());
+};
+const demoDevice = () => {
+  let id = localStorage.getItem('eft_demo_device');
+  if (!id) {
+    id = 'device-' + newId();
+    localStorage.setItem('eft_demo_device', id);
+  }
+  return id;
+};
 const demoUser = () => (localStorage.getItem(LS_AUTH) ? { uid: 'demo', email: 'admin', name: 'admin', isAdmin: true } : null);
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key === LS_KEY || e.key === LS_PHOTOS) listeners.forEach((l) => l());
+    if ([LS_KEY, LS_PHOTOS, LS_PROFILES, LS_PROFILE_PHOTOS].includes(e.key)) listeners.forEach((l) => l());
     if (e.key === LS_AUTH) authListeners.forEach((l) => l(demoUser()));
   });
 }
@@ -294,6 +418,72 @@ const demoApi = {
     const photos = readPhotos();
     delete photos[`${tournamentId}_${playerId}`];
     writePhotos(photos);
+  },
+  subscribeProfiles(cb) {
+    const emit = () => cb(readJson(LS_PROFILES));
+    listeners.add(emit);
+    later(emit);
+    return () => listeners.delete(emit);
+  },
+  async getProfilePhoto(id) {
+    return readJson(LS_PROFILE_PHOTOS)[id] || null;
+  },
+  async ensureSession() {
+    return demoUser() ? 'demo' : demoDevice();
+  },
+  async saveProfile({ id, name, club, photo, photoLarge, ownedByMe = true }) {
+    const me = await demoApi.ensureSession();
+    const all = readJson(LS_PROFILES);
+    const pid = id || newId() + newId();
+    const now = new Date().toISOString();
+    const cur = all[pid] || { id: pid, ownerUid: ownedByMe ? me : null, createdAt: now, photo: null };
+    all[pid] = { ...cur, name: name.trim(), club: (club || '').trim(), updatedAt: now, ...(photo !== undefined ? { photo } : {}) };
+    writeJson(LS_PROFILES, all);
+    const big = readJson(LS_PROFILE_PHOTOS);
+    if (photoLarge) big[pid] = photoLarge;
+    else if (photo === null) delete big[pid];
+    writeJson(LS_PROFILE_PHOTOS, big);
+    return pid;
+  },
+  async setProfilePhoto(id, photo, photoLarge) {
+    const all = readJson(LS_PROFILES);
+    if (!all[id]) return;
+    all[id] = { ...all[id], photo: photo || null, updatedAt: new Date().toISOString() };
+    writeJson(LS_PROFILES, all);
+    const big = readJson(LS_PROFILE_PHOTOS);
+    if (photoLarge) big[id] = photoLarge;
+    else if (!photo) delete big[id];
+    writeJson(LS_PROFILE_PHOTOS, big);
+  },
+  async deleteProfile(id) {
+    const all = readJson(LS_PROFILES);
+    delete all[id];
+    writeJson(LS_PROFILES, all);
+    const big = readJson(LS_PROFILE_PHOTOS);
+    delete big[id];
+    writeJson(LS_PROFILE_PHOTOS, big);
+  },
+  async migrateProfiles() {
+    const byName = new Map(Object.values(readJson(LS_PROFILES)).map((p) => [profileKey(p.name), p.id]));
+    const photos = readPhotos();
+    let created = 0;
+    for (const t of Object.values(readAll())) {
+      const missing = t.players.filter((p) => !p.profileId);
+      if (!missing.length) continue;
+      for (const p of missing) {
+        let pid = byName.get(profileKey(p.name));
+        if (!pid) {
+          const large = photos[`${t.id}_${p.id}`] || null;
+          const small = large ? await resizeDataUrl(large, 256) : null;
+          pid = await demoApi.saveProfile({ name: p.name, club: p.team || '', photo: small, photoLarge: large, ownedByMe: false });
+          byName.set(profileKey(p.name), pid);
+          created++;
+        }
+        p.profileId = pid;
+      }
+      await demoApi.save(t);
+    }
+    return created;
   },
   async login(username, password) {
     if (username.trim() !== 'admin' || password !== 'admin') throw new ApiError('err.auth', 'AUTH');

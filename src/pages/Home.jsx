@@ -7,7 +7,8 @@ import { usePrefs } from '../lib/prefs.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import WinnerCard from '../components/WinnerCard.jsx';
 import Icon from '../components/Icon.jsx';
-import { useUI } from '../components/ui.jsx';
+import { Avatar, useUI } from '../components/ui.jsx';
+import { useProfiles } from '../lib/profiles.jsx';
 
 function NotAdmin({ user }) {
   const { toast } = useUI();
@@ -37,6 +38,7 @@ function NotAdmin({ user }) {
 export default function Home() {
   const { user, isAdmin } = useAuth();
   const { t, tr } = usePrefs();
+  const { mine, list: accounts, ready: accountsReady } = useProfiles();
   const nav = useNavigate();
   const [list, setList] = useState(null);
   const [error, setError] = useState(null);
@@ -91,6 +93,18 @@ export default function Home() {
       </section>
 
       {user && !isAdmin && <NotAdmin user={user} />}
+
+      {accountsReady && !isAdmin && (
+        <Link to="/players" className="panel account-cta">
+          {mine ? <Avatar src={mine.photo} name={mine.name} size={44} /> : <span className="cta-icon"><Icon name="users" size={22} /></span>}
+          <span className="cta-text">
+            <b>{mine ? mine.name : t('acc.create')}</b>
+            <small className="muted">{mine ? t('acc.mine') : t('acc.cta')}</small>
+          </span>
+          <span className="cta-count muted small">{t('acc.count', { n: accounts.length })}</span>
+          <Icon name="back" size={16} className="cta-arrow" />
+        </Link>
+      )}
 
       {isAdmin && (
         <form className="panel create-row" onSubmit={create}>

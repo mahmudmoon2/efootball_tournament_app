@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { advance, clone } from '../lib/engine.js';
 import { usePrefs } from '../lib/prefs.jsx';
 import { withChanges } from '../lib/activity.js';
+import { photoFor, useProfiles } from '../lib/profiles.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import Icon from '../components/Icon.jsx';
 import { PhotoCtx, useUI } from '../components/ui.jsx';
@@ -47,7 +48,8 @@ export default function Tournament() {
   const [tab, setTab] = useState(null);
   const running = useRef(false);
   const pending = useRef(false);
-  const [photos, setPhotos] = useState({});
+  const [tourPhotos, setPhotos] = useState({});
+  const { profiles } = useProfiles();
 
   useEffect(() => api.subscribePhotos(id, setPhotos), [id]);
 
@@ -135,6 +137,8 @@ export default function Tournament() {
       </div>
     );
 
+  // each player's photo: account photo first, then the old per-tournament photo
+  const photos = Object.fromEntries(t.players.map((p) => [p.id, photoFor(profiles, p, tourPhotos)]).filter(([, v]) => v));
   const tabs = tabsFor(t, isAdmin);
   const active = tabs.includes(tab) ? tab : t.status === 'setup' && isAdmin ? 'players' : 'overview';
   const go = (k) => {

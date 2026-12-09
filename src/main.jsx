@@ -5,6 +5,7 @@ import App from './App.jsx';
 import { AuthProvider } from './lib/auth.jsx';
 import { UIProvider } from './components/ui.jsx';
 import { PrefsProvider } from './lib/prefs.jsx';
+import { ProfilesProvider } from './lib/profiles.jsx';
 import './styles.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
@@ -12,9 +13,11 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <BrowserRouter>
       <PrefsProvider>
       <AuthProvider>
+        <ProfilesProvider>
         <UIProvider>
           <App />
         </UIProvider>
+        </ProfilesProvider>
       </AuthProvider>
       </PrefsProvider>
     </BrowserRouter>

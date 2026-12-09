@@ -2,7 +2,8 @@ import { useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
-import { fileToAvatar } from '../lib/image.js';
+import { fileToAvatar, profilePhotos } from '../lib/image.js';
+import { useProfiles } from '../lib/profiles.jsx';
 import { downloadCanvas, playerCard, podiumCard } from '../lib/cards.js';
 import Icon from './Icon.jsx';
 import { Avatar, PhotoCtx, useUI } from './ui.jsx';
@@ -14,8 +15,9 @@ const PLACES = {
   3: { cls: 'bronze', badge: '🥉', role: 'wc.third', file: '3rd-place', size: 76 },
 };
 
-// Uses the tournament's photo context when available (tournament page), otherwise loads just this one photo.
-function usePhoto(tournamentId, playerId) {
+// The player's account photo; otherwise the tournament's photo context (tournament page) or that one old photo.
+function usePhoto(tournamentId, playerId, profileId) {
+  const { profiles } = useProfiles();
   const photos = useContext(PhotoCtx);
   const hasCtx = Object.keys(photos).length > 0;
   const [photo, setPhoto] = useState(null);
@@ -23,10 +25,10 @@ function usePhoto(tournamentId, playerId) {
     if (!playerId || hasCtx) return undefined;
     return api.subscribePhoto(tournamentId, playerId, setPhoto);
   }, [tournamentId, playerId, hasCtx]);
-  return (playerId && photos[playerId]) || photo;
+  return (profileId && profiles[profileId]?.photo) || (playerId && photos[playerId]) || photo;
 }
 
-function Slot({ tournamentId, playerId, name, place, photo, onCard, making }) {
+function Slot({ tournamentId, playerId, profileId, name, place, photo, onCard, making }) {
   const { isAdmin } = useAuth();
   const { toast, confirm } = useUI();
   const { t: tx } = usePrefs();
@@ -39,7 +41,12 @@ function Slot({ tournamentId, playerId, name, place, photo, onCard, making }) {
     if (!file) return;
     setBusy(true);
     try {
-      await api.savePhoto(tournamentId, playerId, await fileToAvatar(file));
+      if (profileId) {
+        const { small, large } = await profilePhotos(file);
+        await api.setProfilePhoto(profileId, small, large);
+      } else {
+        await api.savePhoto(tournamentId, playerId, await fileToAvatar(file));
+      }
       toast(tx('wc.saved', { name }), 'ok');
     } catch (err) {
       toast(err);
@@ -51,7 +58,8 @@ function Slot({ tournamentId, playerId, name, place, photo, onCard, making }) {
   const remove = async () => {
     if (!(await confirm({ title: tx('wc.removeTitle', { name }), confirmText: tx('pl.remove'), danger: true }))) return;
     try {
-      await api.removePhoto(tournamentId, playerId);
+      if (profileId) await api.setProfilePhoto(profileId, null, null);
+      await api.removePhoto(tournamentId, playerId).catch(() => {});
     } catch (err) {
       toast(err);
     }
@@ -89,10 +97,12 @@ export default function WinnerCard({ t, tour, link = true }) {
   const { toast } = useUI();
   const { isAdmin } = useAuth();
   const [making, setMaking] = useState(null);
+  // account of each podium player (home page summary, or the full tournament on its own page)
+  const pids = t.profileIds || Object.fromEntries((tour?.players || []).map((p) => [p.id, p.profileId || null]));
   const photos = {
-    [t.championId]: usePhoto(t.id, t.championId),
-    [t.runnerUpId]: usePhoto(t.id, t.runnerUpId),
-    [t.thirdId]: usePhoto(t.id, t.thirdId),
+    [t.championId]: usePhoto(t.id, t.championId, pids[t.championId]),
+    [t.runnerUpId]: usePhoto(t.id, t.runnerUpId, pids[t.runnerUpId]),
+    [t.thirdId]: usePhoto(t.id, t.thirdId, pids[t.thirdId]),
   };
   const date = t.updatedAt ? new Date(t.updatedAt).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
@@ -101,12 +111,20 @@ export default function WinnerCard({ t, tour, link = true }) {
     try {
       const full = tour || (await api.get(t.id));
       const pod = { championId: t.championId, runnerUpId: t.runnerUpId, thirdId: t.thirdId };
+      // posters use the large account photo when there is one
+      const big = { ...photos };
+      await Promise.all(
+        Object.values(pod).map(async (id) => {
+          const large = id && pids[id] ? await api.getProfilePhoto(pids[id]) : null;
+          if (large) big[id] = large;
+        })
+      );
       if (what === 'podium') {
-        const canvas = await podiumCard({ tour: full, pod, photos, tx, lang, locale });
+        const canvas = await podiumCard({ tour: full, pod, photos: big, tx, lang, locale });
         await downloadCanvas(canvas, `${t.name}-podium`);
       } else {
         const id = place === 1 ? t.championId : place === 2 ? t.runnerUpId : t.thirdId;
-        const canvas = await playerCard({ tour: full, playerId: id, place, photo: photos[id], tx, lang, locale });
+        const canvas = await playerCard({ tour: full, playerId: id, place, photo: big[id], tx, lang, locale });
         const name = place === 1 ? t.champion : place === 2 ? t.runnerUp : t.third;
         await downloadCanvas(canvas, `${t.name}-${PLACES[place].file}-${name}`);
       }
@@ -130,11 +148,11 @@ export default function WinnerCard({ t, tour, link = true }) {
       {t.format && <div className="wc-format">{tx(`format.${t.format}.name`)}</div>}
       <div className="wc-podium">
         {t.runnerUpId && (
-          <Slot tournamentId={t.id} playerId={t.runnerUpId} name={t.runnerUp} place={2} photo={photos[t.runnerUpId]} onCard={() => make('p2', 2)} making={making === 'p2'} />
+          <Slot tournamentId={t.id} playerId={t.runnerUpId} profileId={pids[t.runnerUpId]} name={t.runnerUp} place={2} photo={photos[t.runnerUpId]} onCard={() => make('p2', 2)} making={making === 'p2'} />
         )}
-        <Slot tournamentId={t.id} playerId={t.championId} name={t.champion} place={1} photo={photos[t.championId]} onCard={() => make('p1', 1)} making={making === 'p1'} />
+        <Slot tournamentId={t.id} playerId={t.championId} profileId={pids[t.championId]} name={t.champion} place={1} photo={photos[t.championId]} onCard={() => make('p1', 1)} making={making === 'p1'} />
         {t.thirdId && (
-          <Slot tournamentId={t.id} playerId={t.thirdId} name={t.third} place={3} photo={photos[t.thirdId]} onCard={() => make('p3', 3)} making={making === 'p3'} />
+          <Slot tournamentId={t.id} playerId={t.thirdId} profileId={pids[t.thirdId]} name={t.third} place={3} photo={photos[t.thirdId]} onCard={() => make('p3', 3)} making={making === 'p3'} />
         )}
       </div>
       {isAdmin && <div className="wc-admin-hint">{tx('wc.hint')}</div>}

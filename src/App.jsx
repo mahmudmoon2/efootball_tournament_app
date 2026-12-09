@@ -1,13 +1,32 @@
-import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import { useAuth } from './lib/auth.jsx';
-import { isDemo } from './lib/api.js';
+import { api, isDemo } from './lib/api.js';
 import { usePrefs } from './lib/prefs.jsx';
 import Icon from './components/Icon.jsx';
-import { Avatar } from './components/ui.jsx';
+import { Avatar, useUI } from './components/ui.jsx';
 import Home from './pages/Home.jsx';
 import Login from './pages/Login.jsx';
 import Tournament from './pages/Tournament.jsx';
 import InstallBanner from './components/InstallBanner.jsx';
+import Accounts from './pages/Accounts.jsx';
+
+// When an admin opens the app, players from existing tournaments who have no account yet get one
+function ProfileSync() {
+  const { isAdmin } = useAuth();
+  const { toast } = useUI();
+  const { t } = usePrefs();
+  const done = useRef(false);
+  useEffect(() => {
+    if (!isAdmin || done.current) return;
+    done.current = true;
+    api
+      .migrateProfiles()
+      .then((n) => n > 0 && toast(t('acc.synced', { n }), 'ok'))
+      .catch((e) => console.error('[profiles] sync failed', e));
+  }, [isAdmin, toast, t]);
+  return null;
+}
 
 export default function App() {
   const { user, logout } = useAuth();
@@ -29,6 +48,10 @@ export default function App() {
             </span>
           </Link>
           <nav className="topnav">
+            <NavLink to="/players" className="pref-btn nav-players" title={t('nav.players')} aria-label={t('nav.players')}>
+              <Icon name="users" size={17} />
+              <span className="hide-sm">{t('nav.players')}</span>
+            </NavLink>
             <div className="prefs">
               <button
                 className="pref-btn"
@@ -75,11 +98,13 @@ export default function App() {
           <Icon name="bolt" size={14} /> {t('demo.banner')} <b>admin / admin</b>.
         </div>
       )}
+      <ProfileSync />
       <main className="container main">
         <InstallBanner />
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/players" element={<Accounts />} />
           <Route path="/t/:id" element={<Tournament />} />
           <Route
             path="*"

@@ -13,13 +13,44 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // Player photos (small JPEGs). Everyone can see them; only admins can add or change them.
+    // Old per-tournament player photos (kept as a fallback). Admins only.
     match /photos/{id} {
       allow read: if true;
       allow create, update: if isAdmin()
         && request.resource.data.dataUrl is string
         && request.resource.data.dataUrl.size() < 400000;
       allow delete: if isAdmin();
+    }
+
+    // Player accounts: name, club and a small photo. Players sign up without a password
+    // (anonymous session); they can edit only their own account, admins can edit all.
+    function validProfile() {
+      let d = request.resource.data;
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 40
+        && d.club is string && d.club.size() <= 40
+        && (d.photo == null || (d.photo is string && d.photo.size() < 150000));
+    }
+    function ownsProfile(id) {
+      return request.auth != null
+        && get(/databases/$(database)/documents/profiles/$(id)).data.ownerUid == request.auth.uid;
+    }
+    match /profiles/{id} {
+      allow read: if true;
+      allow create: if validProfile()
+        && (isAdmin() || (request.auth != null && request.resource.data.ownerUid == request.auth.uid));
+      allow update: if validProfile()
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && (isAdmin() || (request.auth != null && resource.data.ownerUid == request.auth.uid));
+      allow delete: if isAdmin() || (request.auth != null && resource.data.ownerUid == request.auth.uid);
+    }
+
+    // Large account photos, used for the downloadable posters
+    match /profilePhotos/{id} {
+      allow read: if true;
+      allow create, update: if (isAdmin() || ownsProfile(id))
+        && request.resource.data.dataUrl is string
+        && request.resource.data.dataUrl.size() < 400000;
+      allow delete: if isAdmin() || ownsProfile(id);
     }
 
     // A logged-in user may check whether they are an admin. Admins are added from the Firebase console only.

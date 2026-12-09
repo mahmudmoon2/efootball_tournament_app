@@ -1,7 +1,8 @@
 import { useContext, useState } from 'react';
 import { uid } from '../lib/engine.js';
 import { api } from '../lib/api.js';
-import { fileToAvatar } from '../lib/image.js';
+import { fileToAvatar, profilePhotos } from '../lib/image.js';
+import { useProfiles } from '../lib/profiles.jsx';
 import Icon from './Icon.jsx';
 import { Avatar, PhotoCtx, useUI } from './ui.jsx';
 import { usePrefs } from '../lib/prefs.jsx';
@@ -20,7 +21,12 @@ function PhotoPicker({ t, player }) {
     if (!file) return;
     setBusy(true);
     try {
-      await api.savePhoto(t.id, player.id, await fileToAvatar(file));
+      if (player.profileId) {
+        const { small, large } = await profilePhotos(file);
+        await api.setProfilePhoto(player.profileId, small, large);
+      } else {
+        await api.savePhoto(t.id, player.id, await fileToAvatar(file));
+      }
       toast(tx('wc.saved', { name: player.name }), 'ok');
     } catch (err) {
       toast(err);
@@ -33,7 +39,8 @@ function PhotoPicker({ t, player }) {
     e.preventDefault();
     if (!(await confirm({ title: tx('wc.removeTitle', { name: player.name }), confirmText: tx('pl.remove'), danger: true }))) return;
     try {
-      await api.removePhoto(t.id, player.id);
+      if (player.profileId) await api.setProfilePhoto(player.profileId, null, null);
+      await api.removePhoto(t.id, player.id).catch(() => {});
     } catch (err) {
       toast(err);
     }
@@ -65,42 +72,78 @@ export default function Players({ t, isAdmin, update }) {
   const [bulk, setBulk] = useState('');
   const [showBulk, setShowBulk] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [accountQuery, setAccountQuery] = useState('');
+  const { list: accounts, byName } = useProfiles();
   const canAddRemove = isAdmin && t.status === 'setup';
 
   const exists = (n, exceptId) =>
     t.players.some((p) => p.id !== exceptId && p.name.trim().toLowerCase() === n.trim().toLowerCase());
 
-  const add = (e) => {
+  // Every tournament player is linked to an account: reuse one with the same name or create it
+  const ensureAccount = async (n, club) => {
+    const found = byName(n);
+    if (found) return { profileId: found.id, name: found.name, team: club || found.club || '' };
+    const profileId = await api.saveProfile({ name: n, club, photo: null, ownedByMe: false });
+    return { profileId, team: club };
+  };
+
+  const inTournament = new Set(t.players.map((p) => p.profileId).filter(Boolean));
+  const aq = accountQuery.trim().toLocaleLowerCase();
+  const available = accounts.filter((p) => !inTournament.has(p.id) && !exists(p.name) && (!aq || `${p.name} ${p.club}`.toLocaleLowerCase().includes(aq)));
+
+  const addAccount = (p) =>
+    update((d) => {
+      d.players.push({ id: uid(), name: p.name, team: p.club || '', profileId: p.id });
+      return d;
+    });
+
+  const add = async (e) => {
     e.preventDefault();
     const n = name.trim();
     if (!n) return;
     if (exists(n)) return toast(tx('pl.dup', { name: n }));
-    update((d) => {
-      d.players.push({ id: uid(), name: n, team: team.trim() });
-      return d;
-    });
-    setName('');
-    setTeam('');
+    setBusy(true);
+    try {
+      const acc = await ensureAccount(n, team.trim());
+      update((d) => {
+        d.players.push({ id: uid(), name: n, ...acc });
+        return d;
+      });
+      setName('');
+      setTeam('');
+    } catch (err) {
+      toast(err);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const addBulk = () => {
+  const addBulk = async () => {
     const lines = bulk
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean);
-    let added = 0;
-    update((d) => {
+    setBusy(true);
+    try {
+      const rows = [];
       for (const line of lines) {
         const [n, tm = ''] = line.split(/\s*[-,|]\s*/);
-        if (!n || d.players.some((p) => p.name.toLowerCase() === n.toLowerCase())) continue;
-        d.players.push({ id: uid(), name: n, team: tm });
-        added++;
+        if (!n || exists(n) || rows.some((r) => r.name.toLowerCase() === n.toLowerCase())) continue;
+        rows.push({ id: uid(), name: n, ...(await ensureAccount(n, tm)) });
       }
-      return d;
-    });
-    toast(tx('pl.addedN', { n: added }), 'ok');
-    setBulk('');
-    setShowBulk(false);
+      update((d) => {
+        d.players.push(...rows);
+        return d;
+      });
+      toast(tx('pl.addedN', { n: rows.length }), 'ok');
+      setBulk('');
+      setShowBulk(false);
+    } catch (err) {
+      toast(err);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const del = async (p) => {
@@ -134,7 +177,7 @@ export default function Players({ t, isAdmin, update }) {
           <form className="player-form" onSubmit={add}>
             <input placeholder={tx('pl.name')} value={name} onChange={(e) => setName(e.target.value)} />
             <input placeholder={tx('pl.club')} value={team} onChange={(e) => setTeam(e.target.value)} />
-            <button className="btn" disabled={!name.trim()}>
+            <button className="btn" disabled={!name.trim() || busy}>
               <Icon name="plus" size={16} /> {tx('pl.addBtn')}
             </button>
           </form>
@@ -149,9 +192,36 @@ export default function Players({ t, isAdmin, update }) {
                 value={bulk}
                 onChange={(e) => setBulk(e.target.value)}
               />
-              <button className="btn sm" onClick={addBulk} disabled={!bulk.trim()}>
+              <button className="btn sm" onClick={addBulk} disabled={!bulk.trim() || busy}>
                 {tx('pl.addAll')}
               </button>
+            </div>
+          )}
+        </div>
+      )}
+      {canAddRemove && accounts.length > 0 && (
+        <div className="panel">
+          <h3 className="panel-title">
+            <Icon name="users" /> {tx('pl.fromAccounts')} <span className="count">{available.length}</span>
+          </h3>
+          <label className="search-box">
+            <Icon name="search" size={17} />
+            <input type="search" value={accountQuery} onChange={(e) => setAccountQuery(e.target.value)} placeholder={tx('acc.search')} aria-label={tx('acc.search')} />
+          </label>
+          {available.length === 0 ? (
+            <div className="muted small" style={{ marginTop: 10 }}>{aq ? tx('acc.none', { q: accountQuery.trim() }) : tx('pl.allAdded')}</div>
+          ) : (
+            <div className="account-picks">
+              {available.slice(0, 40).map((p) => (
+                <button key={p.id} className="account-pick" onClick={() => addAccount(p)}>
+                  <Avatar src={p.photo} name={p.name} size={30} />
+                  <span>
+                    <b>{p.name}</b>
+                    {p.club && <small className="muted">{p.club}</small>}
+                  </span>
+                  <Icon name="plus" size={15} />
+                </button>
+              ))}
             </div>
           )}
         </div>
