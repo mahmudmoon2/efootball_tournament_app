@@ -48,7 +48,7 @@ export function PrefsProvider({ children }) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#eef2f8' : '#05070f');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#000096');
     store('eft_theme', theme);
   }, [theme]);
 

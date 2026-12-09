@@ -7,6 +7,7 @@ import { UIProvider } from './components/ui.jsx';
 import { PrefsProvider } from './lib/prefs.jsx';
 import { ProfilesProvider } from './lib/profiles.jsx';
 import './styles.css';
+import './arena.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
