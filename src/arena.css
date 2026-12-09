@@ -570,3 +570,8 @@
   :root .tab.active,
   :root[data-theme='light'] .tab.active { background: var(--yellow); color: var(--navy); box-shadow: none; }
 }
+
+/* admin notice on the home page: account requests waiting */
+:root .claim-notice { border-left: 6px solid var(--pink); background: var(--surface); }
+:root .claim-notice .cta-icon { background: var(--pink); color: #fff; }
+:root .claim-notice-count { min-width: 34px; height: 34px; padding: 0 8px; display: grid; place-items: center; background: var(--pink); color: #fff; font-family: var(--font-display); font-size: 18px; }

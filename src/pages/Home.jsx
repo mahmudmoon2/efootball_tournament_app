@@ -38,7 +38,7 @@ function NotAdmin({ user }) {
 export default function Home() {
   const { user, isAdmin } = useAuth();
   const { t, tr } = usePrefs();
-  const { mine, list: accounts, ready: accountsReady } = useProfiles();
+  const { mine, list: accounts, ready: accountsReady, claims } = useProfiles();
   const nav = useNavigate();
   const [list, setList] = useState(null);
   const [error, setError] = useState(null);
@@ -102,6 +102,18 @@ export default function Home() {
             <small className="muted">{mine ? t('acc.mine') : t('acc.cta')}</small>
           </span>
           <span className="cta-count muted small">{t('acc.count', { n: accounts.length })}</span>
+          <Icon name="back" size={16} className="cta-arrow" />
+        </Link>
+      )}
+
+      {isAdmin && claims.length > 0 && (
+        <Link to="/players" className="panel account-cta claim-notice">
+          <span className="cta-icon"><Icon name="users" size={22} /></span>
+          <span className="cta-text">
+            <b>{t(claims.length === 1 ? 'claim.homeOne' : 'claim.homeMany', { n: claims.length })}</b>
+            <small className="muted">{claims.slice(0, 4).map((p) => p.name).join(', ')}{claims.length > 4 ? ' …' : ''} · {t('claim.homeHint')}</small>
+          </span>
+          <span className="claim-notice-count">{claims.length}</span>
           <Icon name="back" size={16} className="cta-arrow" />
         </Link>
       )}
